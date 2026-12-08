@@ -2,7 +2,12 @@
 // Metal objects cross into Java as retained pointers (jlong) and are released with Mtl.release().
 // All calls happen on Minecraft's render thread (the macOS main thread), so state below is unsynchronized.
 
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
 #import <Cocoa/Cocoa.h>
+#else
+#import <UIKit/UIKit.h>
+#endif
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <atomic>
@@ -221,6 +226,7 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
         gEvent = [gDevice newSharedEvent];
 
         if (nsWindow) {
+#if TARGET_OS_OSX
             NSWindow* window = OBJ(NSWindow*, nsWindow);
             gLayer = [CAMetalLayer layer];
             gLayer.device = gDevice;
@@ -230,6 +236,31 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
             gLayer.displaySyncEnabled = gVsync;
             window.contentView.wantsLayer = YES;
             window.contentView.layer = gLayer;
+#else
+            // iOS: the launcher passes a CAMetalLayer* or a UIView* (not an NSWindow*).
+            id handle = OBJ(id, nsWindow);
+            CGFloat scale = UIScreen.mainScreen.nativeScale;
+            if ([handle isKindOfClass:[CAMetalLayer class]]) {
+                gLayer = (CAMetalLayer*)handle;
+            } else if ([handle isKindOfClass:[UIView class]]) {
+                UIView* view = (UIView*)handle;
+                scale = view.contentScaleFactor;
+                if ([view.layer isKindOfClass:[CAMetalLayer class]]) {
+                    gLayer = (CAMetalLayer*)view.layer;
+                } else {
+                    gLayer = [CAMetalLayer layer];
+                    gLayer.frame = view.bounds;
+                    gLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+                    [view.layer addSublayer:gLayer];
+                }
+            } else {
+                return throwJava(env, @"init: expected CAMetalLayer or UIView on iOS");
+            }
+            gLayer.device = gDevice;
+            gLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            gLayer.contentsScale = scale;
+            gLayer.framebufferOnly = YES;
+#endif
         }
 
         NSError* error = nil;
@@ -252,7 +283,9 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setVsync(JNIEnv*, jclass, jboolean enabled) {
     gVsync = enabled;
-    gLayer.displaySyncEnabled = enabled;
+#if TARGET_OS_OSX
+    gLayer.displaySyncEnabled = enabled;  // macOS only; on iOS the display link paces presentation.
+#endif
 }
 
 JNIEXPORT jint JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_maxTextureSize(JNIEnv*, jclass) {
