@@ -250,7 +250,6 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
                 } else {
                     gLayer = [CAMetalLayer layer];
                     gLayer.frame = view.bounds;
-                    gLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
                     [view.layer addSublayer:gLayer];
                 }
             } else {
