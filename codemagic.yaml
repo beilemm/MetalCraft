@@ -1,8 +1,8 @@
 workflows:
   metalcraft-ios-dylib:
-    name: MetalCraft libmetalcraft.dylib (iOS arm64)
+    name: MetalCraft iOS (dylib + jar)
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 60
     environment:
       xcode: latest
       java: 21
@@ -35,5 +35,21 @@ workflows:
           otool -L build/native/libmetalcraft.dylib
           codesign --force --sign - build/native/libmetalcraft.dylib
           lipo -info build/native/libmetalcraft.dylib
+      - name: Build mod jar with Gradle (skip the macOS native build)
+        script: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew remapJar -x buildNative -x test --no-daemon --stacktrace
+          ls -l build/libs
+      - name: Put the iOS dylib into the jar
+        script: |
+          set -euo pipefail
+          JAR=$(ls build/libs/metalcraft-*.jar | grep -v -- '-sources' | grep -v -- '-dev' | head -1)
+          mkdir -p build/ios/stage/natives
+          cp build/native/libmetalcraft.dylib build/ios/stage/natives/libmetalcraft.dylib
+          cp "$JAR" build/ios/metalcraft-ios.jar
+          jar --update --file build/ios/metalcraft-ios.jar -C build/ios/stage natives/libmetalcraft.dylib
+          unzip -l build/ios/metalcraft-ios.jar | grep -E "natives/|fabric.mod.json"
     artifacts:
+      - build/ios/metalcraft-ios.jar
       - build/native/libmetalcraft.dylib
