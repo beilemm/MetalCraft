@@ -225,8 +225,8 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
         gQueue = [gDevice newCommandQueue];
         gEvent = [gDevice newSharedEvent];
 
-        if (nsWindow) {
 #if TARGET_OS_OSX
+        if (nsWindow) {
             NSWindow* window = OBJ(NSWindow*, nsWindow);
             gLayer = [CAMetalLayer layer];
             gLayer.device = gDevice;
@@ -236,31 +236,40 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
             gLayer.displaySyncEnabled = gVsync;
             window.contentView.wantsLayer = YES;
             window.contentView.layer = gLayer;
-#else
-            // iOS: the launcher passes a CAMetalLayer* or a UIView* (not an NSWindow*).
-            id handle = OBJ(id, nsWindow);
-            CGFloat scale = UIScreen.mainScreen.nativeScale;
-            if ([handle isKindOfClass:[CAMetalLayer class]]) {
-                gLayer = (CAMetalLayer*)handle;
-            } else if ([handle isKindOfClass:[UIView class]]) {
-                UIView* view = (UIView*)handle;
-                scale = view.contentScaleFactor;
-                if ([view.layer isKindOfClass:[CAMetalLayer class]]) {
-                    gLayer = (CAMetalLayer*)view.layer;
-                } else {
-                    gLayer = [CAMetalLayer layer];
-                    gLayer.frame = view.bounds;
-                    [view.layer addSublayer:gLayer];
-                }
-            } else {
-                return throwJava(env, @"init: expected CAMetalLayer or UIView on iOS");
-            }
-            gLayer.device = gDevice;
-            gLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-            gLayer.contentsScale = scale;
-            gLayer.framebufferOnly = YES;
-#endif
         }
+#else
+        // iOS: ignore the GLFW handle (a launcher's GLFW has no real NSWindow) and attach our
+        // CAMetalLayer on top of the launcher's key window instead.
+        {
+            void (^attach)(void) = ^{
+                UIWindow* win = nil;
+                for (UIScene* sc in UIApplication.sharedApplication.connectedScenes) {
+                    if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+                    for (UIWindow* w in ((UIWindowScene*)sc).windows) {
+                        if (w.isKeyWindow) { win = w; break; }
+                    }
+                    if (win) break;
+                }
+                if (!win) return;
+                CGFloat scale = win.screen.nativeScale;
+                gLayer = [CAMetalLayer layer];
+                gLayer.device = gDevice;
+                gLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+                gLayer.contentsScale = scale;
+                gLayer.framebufferOnly = YES;
+                gLayer.opaque = YES;
+                gLayer.zPosition = 1000;
+                gLayer.frame = win.bounds;
+                [win.layer addSublayer:gLayer];
+                fprintf(stderr, "[MetalCraft] iOS layer attached to key window, bounds=%s scale=%.1f\n",
+                        NSStringFromCGRect(win.bounds).UTF8String, scale);
+            };
+            if ([NSThread isMainThread]) attach();
+            else dispatch_sync(dispatch_get_main_queue(), attach);
+            fprintf(stderr, "[MetalCraft] init: GLFW handle=0x%llx (ignored on iOS), layer=%p\n", (unsigned long long)nsWindow, (__bridge void*)gLayer);
+            if (!gLayer) return throwJava(env, @"init: no key UIWindow found on iOS");
+        }
+#endif
 
         NSError* error = nil;
         id<MTLLibrary> lib = gBuiltins = [gDevice newLibraryWithSource:@(kPresentShader) options:nil error:&error];
@@ -678,6 +687,12 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
         if (!CGSizeEqualToSize(gLayer.drawableSize, size)) gLayer.drawableSize = size;
         id<CAMetalDrawable> drawable = takeReadyDrawable(tex);
         if (!drawable && gVsync) drawable = [gLayer nextDrawable];
+        static int dbgFrame = 0;
+        if (dbgFrame < 3 || dbgFrame % 600 == 0)
+            fprintf(stderr, "[MetalCraft] present #%d layer=%p drawable=%p tex=%lux%lu layerBounds=%s\n", dbgFrame,
+                    (__bridge void*)gLayer, (__bridge void*)drawable, (unsigned long)tex.width, (unsigned long)tex.height,
+                    gLayer ? NSStringFromCGRect(gLayer.bounds).UTF8String : "nil");
+        dbgFrame++;
         // With vsync off, a windowed layer still hands out drawables at the display rate; drop the frame instead of
         // blocking, like GL does with swap interval 0.
         if (!gVsync) prefetchDrawable();
