@@ -215,8 +215,10 @@ extern "C" {
 
 JNIEXPORT jstring JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_deviceName(JNIEnv* env, jclass) {
     @autoreleasepool {
+    @autoreleasepool {
         id<MTLDevice> device = gDevice ?: MTLCreateSystemDefaultDevice();
         return env->NewStringUTF(device ? device.name.UTF8String : "none");
+    }
     }
 }
 
@@ -282,6 +284,7 @@ static void replaceAboveLauncher(BOOL dump) {
 #endif
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* env, jclass, jlong nsWindow) {
+    @autoreleasepool {
     @autoreleasepool {
         gDevice = MTLCreateSystemDefaultDevice();
         if (!gDevice) return throwJava(env, @"No Metal device available");
@@ -360,20 +363,26 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
         MTLSamplerDescriptor* sd = [MTLSamplerDescriptor new];
         gPresentSampler = [gDevice newSamplerStateWithDescriptor:sd];
     }
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setVsync(JNIEnv*, jclass, jboolean enabled) {
+    @autoreleasepool {
     gVsync = enabled;
 #if TARGET_OS_OSX
     gLayer.displaySyncEnabled = enabled;  // macOS only; on iOS the display link paces presentation.
 #endif
+    }
 }
 
 JNIEXPORT jint JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_maxTextureSize(JNIEnv*, jclass) {
+    @autoreleasepool {
     return [gDevice supportsFamily:MTLGPUFamilyApple3] ? 16384 : 8192;
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_release(JNIEnv*, jclass, jlong handle) {
+    @autoreleasepool {
     if (!handle) return;
     id obj = OBJ(id, handle);
     if ([obj conformsToProtocol:@protocol(MTLBuffer)]) {
@@ -384,35 +393,45 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_release(JNIEnv*
         if (!t.parentTexture && !t.buffer) { gTexBytes -= (long long)t.allocatedSize; gTexCount--; }
     }
     CFRelease((CFTypeRef)(void*)handle);
+    }
 }
 
 // ---- Buffers ----------------------------------------------------------------
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newBuffer(JNIEnv*, jclass, jlong size) {
+    @autoreleasepool {
     // Unified memory: shared storage lets Java map the contents directly with no staging copy.
     id<MTLBuffer> b = [gDevice newBufferWithLength:(NSUInteger)size options:MTLResourceStorageModeShared];
     if (b) { gBufBytes += (long long)b.length; gBufCount++; }
     return RETAIN(b);
+    }
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_bufferContents(JNIEnv*, jclass, jlong buffer) {
+    @autoreleasepool {
     return (jlong)OBJ(id<MTLBuffer>, buffer).contents;
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_copyBuffer(JNIEnv*, jclass, jlong src, jlong srcOffset, jlong dst, jlong dstOffset, jlong length) {
+    @autoreleasepool {
     [blit() copyFromBuffer:OBJ(id<MTLBuffer>, src) sourceOffset:srcOffset toBuffer:OBJ(id<MTLBuffer>, dst) destinationOffset:dstOffset size:length];
+    }
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newTextureBuffer(JNIEnv*, jclass, jlong buffer, jint format, jlong length, jint pixelSize) {
+    @autoreleasepool {
     NSUInteger width = (NSUInteger)(length / pixelSize);
     MTLTextureDescriptor* d = [MTLTextureDescriptor textureBufferDescriptorWithPixelFormat:pixelFormat(format) width:width
                                                                           resourceOptions:MTLResourceStorageModeShared usage:MTLTextureUsageShaderRead];
     return RETAIN([OBJ(id<MTLBuffer>, buffer) newTextureWithDescriptor:d offset:0 bytesPerRow:(NSUInteger)length]);
+    }
 }
 
 // ---- Textures ---------------------------------------------------------------
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newTexture(JNIEnv* env, jclass, jint format, jint width, jint height, jint mips, jboolean cube, jboolean renderTarget, jstring label) {
+    @autoreleasepool {
     @autoreleasepool {
         MTLTextureDescriptor* d = [MTLTextureDescriptor new];
         d.textureType = cube ? MTLTextureTypeCube : MTLTextureType2D;
@@ -432,32 +451,42 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newTexture(JNI
         }
         return RETAIN(tex);
     }
+    }
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newTextureView(JNIEnv*, jclass, jlong texture, jint baseMip, jint mipCount) {
+    @autoreleasepool {
     id<MTLTexture> tex = OBJ(id<MTLTexture>, texture);
     NSUInteger slices = tex.textureType == MTLTextureTypeCube ? 6 : 1;
     return RETAIN([tex newTextureViewWithPixelFormat:tex.pixelFormat textureType:tex.textureType
                                               levels:NSMakeRange(baseMip, mipCount) slices:NSMakeRange(0, slices)]);
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_copyBufferToTexture(JNIEnv*, jclass, jlong buffer, jlong offset, jint bytesPerRow, jlong texture, jint slice, jint mip, jint x, jint y, jint w, jint h) {
+    @autoreleasepool {
     [blit() copyFromBuffer:OBJ(id<MTLBuffer>, buffer) sourceOffset:offset sourceBytesPerRow:bytesPerRow sourceBytesPerImage:(NSUInteger)bytesPerRow * h
                 sourceSize:MTLSizeMake(w, h, 1) toTexture:OBJ(id<MTLTexture>, texture) destinationSlice:slice destinationLevel:mip
          destinationOrigin:MTLOriginMake(x, y, 0)];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_copyTextureToBuffer(JNIEnv*, jclass, jlong texture, jint mip, jint x, jint y, jint w, jint h, jlong buffer, jlong offset, jint bytesPerRow) {
+    @autoreleasepool {
     [blit() copyFromTexture:OBJ(id<MTLTexture>, texture) sourceSlice:0 sourceLevel:mip sourceOrigin:MTLOriginMake(x, y, 0) sourceSize:MTLSizeMake(w, h, 1)
                    toBuffer:OBJ(id<MTLBuffer>, buffer) destinationOffset:offset destinationBytesPerRow:bytesPerRow destinationBytesPerImage:(NSUInteger)bytesPerRow * h];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_copyTextureToTexture(JNIEnv*, jclass, jlong src, jlong dst, jint mip, jint dstX, jint dstY, jint srcX, jint srcY, jint w, jint h) {
+    @autoreleasepool {
     [blit() copyFromTexture:OBJ(id<MTLTexture>, src) sourceSlice:0 sourceLevel:mip sourceOrigin:MTLOriginMake(srcX, srcY, 0) sourceSize:MTLSizeMake(w, h, 1)
                   toTexture:OBJ(id<MTLTexture>, dst) destinationSlice:0 destinationLevel:mip destinationOrigin:MTLOriginMake(dstX, dstY, 0)];
+    }
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newSampler(JNIEnv*, jclass, jboolean repeatU, jboolean repeatV, jboolean linearMin, jboolean linearMag, jint maxAnisotropy, jfloat maxLod) {
+    @autoreleasepool {
     MTLSamplerDescriptor* d = [MTLSamplerDescriptor new];
     d.sAddressMode = repeatU ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
     d.tAddressMode = repeatV ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
@@ -468,12 +497,14 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newSampler(JNI
     d.maxAnisotropy = maxAnisotropy;
     if (maxLod >= 0) d.lodMaxClamp = maxLod;
     return RETAIN([gDevice newSamplerStateWithDescriptor:d]);
+    }
 }
 
 // ---- Shaders & pipelines ----------------------------------------------------
 
 /** Returns an MTLLibrary handle, or throws with the compiler log. */
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newLibrary(JNIEnv* env, jclass, jstring source) {
+    @autoreleasepool {
     @autoreleasepool {
         id<MTLDevice> device = gDevice ?: MTLCreateSystemDefaultDevice();
         const char* s = env->GetStringUTFChars(source, nullptr);
@@ -489,13 +520,16 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newLibrary(JNI
         }
         return RETAIN(lib);
     }
+    }
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newFunction(JNIEnv* env, jclass, jlong library, jstring name) {
+    @autoreleasepool {
     const char* s = env->GetStringUTFChars(name, nullptr);
     id<MTLFunction> fn = [OBJ(id<MTLLibrary>, library) newFunctionWithName:@(s)];
     env->ReleaseStringUTFChars(name, s);
     return fn ? RETAIN(fn) : 0;
+    }
 }
 
 /**
@@ -562,10 +596,12 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newRenderPipel
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newDepthStencilState(JNIEnv*, jclass, jint compare, jboolean write) {
+    @autoreleasepool {
     MTLDepthStencilDescriptor* d = [MTLDepthStencilDescriptor new];
     d.depthCompareFunction = (MTLCompareFunction)compare;
     d.depthWriteEnabled = write;
     return RETAIN([gDevice newDepthStencilStateWithDescriptor:d]);
+    }
 }
 
 // ---- Render passes ----------------------------------------------------------
@@ -579,6 +615,7 @@ static bool sameAttachment(id<MTLTexture> a, id<MTLTexture> b) {
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_beginPass(JNIEnv*, jclass, jlong color, jboolean clearColor, jfloat r, jfloat g, jfloat b, jfloat a,
         jlong depth, jboolean clearDepth, jdouble depthValue) {
+    @autoreleasepool {
     id<MTLTexture> colorView = OBJ(id<MTLTexture>, color), depthView = OBJ(id<MTLTexture>, depth);
     gInPass = true;
     if (gRender && !clearColor && !clearDepth && sameAttachment(colorView, gPassColor) && sameAttachment(depthView, gPassDepth)) {
@@ -607,30 +644,40 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_beginPass(JNIEn
     gRender = [cmd() renderCommandEncoderWithDescriptor:d];
     // Front faces are counter-clockwise in GL; the Y flip in the vertex stage mirrors them to clockwise.
     [gRender setFrontFacingWinding:MTLWindingClockwise];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_endPass(JNIEnv*, jclass) {
+    @autoreleasepool {
     gInPass = false;  // The encoder stays open for a possible merge; endRender() closes it when anything else needs the command buffer.
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setPipelineState(JNIEnv*, jclass, jlong pso, jlong depthState, jint cull, jboolean wireframe, jfloat depthBiasConstant, jfloat depthBiasSlope) {
+    @autoreleasepool {
     [gRender setRenderPipelineState:OBJ(id<MTLRenderPipelineState>, pso)];
     [gRender setDepthStencilState:OBJ(id<MTLDepthStencilState>, depthState)];
     [gRender setCullMode:(MTLCullMode)cull];
     [gRender setTriangleFillMode:wireframe ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
     [gRender setDepthBias:depthBiasConstant slopeScale:depthBiasSlope clamp:0];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setScissor(JNIEnv*, jclass, jint x, jint y, jint w, jint h) {
+    @autoreleasepool {
     [gRender setScissorRect:(MTLScissorRect){(NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h}];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setBuffer(JNIEnv*, jclass, jboolean fragment, jint index, jlong buffer, jlong offset) {
+    @autoreleasepool {
     if (fragment) [gRender setFragmentBuffer:OBJ(id<MTLBuffer>, buffer) offset:offset atIndex:index];
     else [gRender setVertexBuffer:OBJ(id<MTLBuffer>, buffer) offset:offset atIndex:index];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setTexture(JNIEnv*, jclass, jboolean fragment, jint index, jlong texture, jint samplerIndex, jlong sampler) {
+    @autoreleasepool {
     id<MTLTexture> tex = OBJ(id<MTLTexture>, texture);
     id<MTLSamplerState> smp = OBJ(id<MTLSamplerState>, sampler);
     if (fragment) {
@@ -640,15 +687,20 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setTexture(JNIE
         [gRender setVertexTexture:tex atIndex:index];
         if (smp && samplerIndex >= 0) [gRender setVertexSamplerState:smp atIndex:samplerIndex];
     }
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_draw(JNIEnv*, jclass, jint primitive, jint first, jint count, jint instances) {
+    @autoreleasepool {
     [gRender drawPrimitives:(MTLPrimitiveType)primitive vertexStart:first vertexCount:count instanceCount:instances];
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_drawIndexed(JNIEnv*, jclass, jint primitive, jint count, jboolean uint32, jlong indexBuffer, jlong indexOffset, jint instances, jint baseVertex) {
+    @autoreleasepool {
     [gRender drawIndexedPrimitives:(MTLPrimitiveType)primitive indexCount:count indexType:uint32 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
                        indexBuffer:OBJ(id<MTLBuffer>, indexBuffer) indexBufferOffset:indexOffset instanceCount:instances baseVertex:baseVertex baseInstance:0];
+    }
 }
 
 /** Scissored clear (Metal load actions only clear whole attachments). Either texture may be 0. */
@@ -682,13 +734,16 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_clearRegion(JNI
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setBytes(JNIEnv*, jclass, jboolean fragment, jint index, jlong address, jint length) {
+    @autoreleasepool {
     if (fragment) [gRender setFragmentBytes:(const void*)address length:length atIndex:index];
     else [gRender setVertexBytes:(const void*)address length:length atIndex:index];
+    }
 }
 
 /** glMultiDrawElementsBaseVertex over raw arrays (counts: uint32, offsets: pointer-sized byte offsets, baseVertices: int32). */
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_multiDrawIndexed(JNIEnv*, jclass, jint primitive, jboolean uint32, jlong indexBuffer,
         jlong counts, jlong offsets, jlong baseVertices, jint drawCount) {
+    @autoreleasepool {
     id<MTLBuffer> ib = OBJ(id<MTLBuffer>, indexBuffer);
     const uint32_t* c = (const uint32_t*)counts;
     const uintptr_t* o = (const uintptr_t*)offsets;
@@ -698,6 +753,7 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_multiDrawIndexe
         if (c[i] == 0) continue;
         [gRender drawIndexedPrimitives:(MTLPrimitiveType)primitive indexCount:c[i] indexType:type indexBuffer:ib indexBufferOffset:o[i]
                          instanceCount:1 baseVertex:b[i] baseInstance:0];
+    }
     }
 }
 
@@ -746,6 +802,7 @@ static void stub_glGetSynciv(void* sync, GLenum, int, int* length, int* values) 
 static void stub_glDeleteSync(void*) {}
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_glStubAddress(JNIEnv* env, jclass, jstring name) {
+    @autoreleasepool {
     const char* n = env->GetStringUTFChars(name, nullptr);
     void* fn = nullptr;
     if (!strcmp(n, "glGetString")) fn = (void*)stub_glGetString;
@@ -759,11 +816,13 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_glStubAddress(
     env->ReleaseStringUTFChars(name, n);
     if (gGlRenderer.empty() && gDevice) gGlRenderer = std::string(gDevice.name.UTF8String) + " (MetalCraft)";
     return (jlong)fn;
+    }
 }
 
 // ---- Frame & synchronization -------------------------------------------------
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*, jclass, jlong texture) {
+    @autoreleasepool {
     @autoreleasepool {
         endRender();
         endBlit();
@@ -816,6 +875,7 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
         frame = (frame + 1) % kFramesInFlight;
         if (gEvent.signaledValue < frameFence[frame]) [gEvent waitUntilSignaledValue:frameFence[frame] timeoutMS:1000];
     }
+    }
 }
 
 /**
@@ -823,31 +883,39 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
  * Minecraft's many fences per frame cost one command buffer. Waiting on a not-yet-submitted fence submits first.
  */
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_fence(JNIEnv*, jclass) {
+    @autoreleasepool {
     return (jlong)(gEventValue + 1);
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setGpuProfiling(JNIEnv*, jclass, jboolean enabled) {
+    @autoreleasepool {
     gProfile = enabled;
     gProfileSeconds = [NSMutableDictionary new];
     for (id<MTLCounterSet> set in gDevice.counterSets) {
         if ([set.name isEqualToString:MTLCommonCounterSetTimestamp]) gTimestampSet = set;
     }
     if (![gDevice supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) gTimestampSet = nil;
+    }
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_setPassLabel(JNIEnv* env, jclass, jstring label) {
+    @autoreleasepool {
     const char* s = env->GetStringUTFChars(label, nullptr);
     gNextLabel = @(s);
     env->ReleaseStringUTFChars(label, s);
+    }
 }
 
 /** "label=seconds" lines accumulated since the last call. */
 JNIEXPORT jstring JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_takeGpuProfile(JNIEnv* env, jclass) {
+    @autoreleasepool {
     std::lock_guard<std::mutex> lock(gProfileLock);
     NSMutableString* out = [NSMutableString new];
     for (NSString* key in gProfileSeconds) [out appendFormat:@"%@=%f\n", key, gProfileSeconds[key].doubleValue];
     [gProfileSeconds removeAllObjects];
     return env->NewStringUTF(out.UTF8String);
+    }
 }
 
 /**
@@ -855,6 +923,7 @@ JNIEXPORT jstring JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_takeGpuProfi
  * Entries older than the history window are skipped, which only happens for queries read long after the fact.
  */
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_gpuNanosBetween(JNIEnv*, jclass, jlong first, jlong last) {
+    @autoreleasepool {
     if (gEvent.signaledValue < (uint64_t)last) return -1;
     std::lock_guard<std::mutex> lock(gHistoryLock);
     double seconds = 0;
@@ -862,23 +931,30 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_gpuNanosBetwee
         if (gHistory[v % kHistorySize].fence == v) seconds += gHistory[v % kHistorySize].seconds;
     }
     return (jlong)(seconds * 1e9);
+    }
 }
 
 /** GPU execution time (seconds) accumulated since the last call. */
 JNIEXPORT jdouble JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_takeGpuSeconds(JNIEnv*, jclass) {
+    @autoreleasepool {
     return gGpuSeconds.exchange(0);
+    }
 }
 
 /** Highest fence value the GPU has finished; never submits. */
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_completedFence(JNIEnv*, jclass) {
+    @autoreleasepool {
     return (jlong)gEvent.signaledValue;
+    }
 }
 
 JNIEXPORT jboolean JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_fenceWait(JNIEnv*, jclass, jlong value, jlong timeoutMs) {
+    @autoreleasepool {
     if (gEvent.signaledValue >= (uint64_t)value) return JNI_TRUE;
     if (timeoutMs <= 0) return JNI_FALSE;
     if ((uint64_t)value > gEventValue && !gInPass) @autoreleasepool { commit(); }
     return [gEvent waitUntilSignaledValue:(uint64_t)value timeoutMS:(uint64_t)MIN(timeoutMs, (jlong)UINT32_MAX)];
+    }
 }
 
 }  // extern "C"
