@@ -274,7 +274,7 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
                 if (ref && ref.superlayer) {
                     // Directly above the launcher's game surface, below its controls/HUD views.
                     gLayer.zPosition = ref.zPosition;
-                    gLayer.frame = CGRectIsEmpty(ref.frame) ? ref.superlayer.bounds : ref.frame;
+                    gLayer.frame = (ref.frame.size.width <= 0 || ref.frame.size.height <= 0) ? ref.superlayer.bounds : ref.frame;
                     [ref.superlayer insertSublayer:gLayer above:ref];
                     fprintf(stderr, "[MetalCraft] placed above launcher CAMetalLayer %p\n", (__bridge void*)ref);
                 } else {
