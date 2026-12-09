@@ -230,6 +230,36 @@ static CALayer* findForeignMetalLayer(CALayer* root, CALayer* skip) {
 }
 #endif
 
+#if !TARGET_OS_OSX
+static void dumpLayerTree(CALayer* l, int depth) {
+    if (depth > 4) return;
+    fprintf(stderr, "[MetalCraft] layer %*s%s %p frame=%s z=%.0f\n", depth * 2, "", NSStringFromClass([l class]).UTF8String,
+            (__bridge void*)l, NSStringFromCGRect(l.frame).UTF8String, (double)l.zPosition);
+    for (CALayer* c in l.sublayers) dumpLayerTree(c, depth + 1);
+}
+
+// Main thread. The launcher creates its Vulkan surface after our init, so re-check later and move our layer right above it.
+static void replaceAboveLauncher(BOOL dump) {
+    CALayer* root = gLayer;
+    while (root.superlayer) root = root.superlayer;
+    if (dump) dumpLayerTree(root, 0);
+    CALayer* ref = findForeignMetalLayer(root, gLayer);
+    if (!ref || !ref.superlayer) return;
+    CALayer* sup = ref.superlayer;
+    NSUInteger ri = [sup.sublayers indexOfObject:ref];
+    NSUInteger oi = (gLayer.superlayer == sup) ? [sup.sublayers indexOfObject:gLayer] : NSNotFound;
+    if (oi != NSNotFound && oi > ri) return;  // already directly above the launcher's surface
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [gLayer removeFromSuperlayer];
+    gLayer.zPosition = ref.zPosition;
+    gLayer.frame = (ref.frame.size.width <= 0 || ref.frame.size.height <= 0) ? sup.bounds : ref.frame;
+    [sup insertSublayer:gLayer above:ref];
+    [CATransaction commit];
+    fprintf(stderr, "[MetalCraft] moved above launcher CAMetalLayer %p\n", (__bridge void*)ref);
+}
+#endif
+
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* env, jclass, jlong nsWindow) {
     @autoreleasepool {
         gDevice = MTLCreateSystemDefaultDevice();
@@ -714,6 +744,12 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
             fprintf(stderr, "[MetalCraft] present #%d layer=%p drawable=%p tex=%lux%lu layerBounds=%s\n", dbgFrame,
                     (__bridge void*)gLayer, (__bridge void*)drawable, (unsigned long)tex.width, (unsigned long)tex.height,
                     gLayer ? NSStringFromCGRect(gLayer.bounds).UTF8String : "nil");
+#if !TARGET_OS_OSX
+        if (dbgFrame == 30 || dbgFrame == 120 || dbgFrame % 300 == 0) {
+            BOOL dump = (dbgFrame == 120);
+            dispatch_async(dispatch_get_main_queue(), ^{ replaceAboveLauncher(dump); });
+        }
+#endif
         dbgFrame++;
         // With vsync off, a windowed layer still hands out drawables at the display rate; drop the frame instead of
         // blocking, like GL does with swap interval 0.
