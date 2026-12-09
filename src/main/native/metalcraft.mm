@@ -32,6 +32,7 @@ static bool gFetchingDrawable;
 static id<MTLSharedEvent> gEvent;
 static uint64_t gEventValue;
 static id<MTLCommandBuffer> gCmd;
+static std::atomic<long long> gBufBytes{0}, gBufCount{0}, gTexBytes{0}, gTexCount{0};  // Live Metal memory, for the log.
 static std::atomic<double> gGpuSeconds{0};  // GPU execution time of completed command buffers, for profiling.
 // GPU time of recently completed command buffers by fence value, for Blaze3D timer queries (F3's GPU utilization).
 static const uint64_t kHistorySize = 1024;
@@ -373,14 +374,25 @@ JNIEXPORT jint JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_maxTextureSize(
 }
 
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_release(JNIEnv*, jclass, jlong handle) {
-    if (handle) CFRelease((CFTypeRef)(void*)handle);
+    if (!handle) return;
+    id obj = OBJ(id, handle);
+    if ([obj conformsToProtocol:@protocol(MTLBuffer)]) {
+        gBufBytes -= (long long)((id<MTLBuffer>)obj).length;
+        gBufCount--;
+    } else if ([obj conformsToProtocol:@protocol(MTLTexture)]) {
+        id<MTLTexture> t = (id<MTLTexture>)obj;
+        if (!t.parentTexture && !t.buffer) { gTexBytes -= (long long)t.allocatedSize; gTexCount--; }
+    }
+    CFRelease((CFTypeRef)(void*)handle);
 }
 
 // ---- Buffers ----------------------------------------------------------------
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newBuffer(JNIEnv*, jclass, jlong size) {
     // Unified memory: shared storage lets Java map the contents directly with no staging copy.
-    return RETAIN([gDevice newBufferWithLength:(NSUInteger)size options:MTLResourceStorageModeShared]);
+    id<MTLBuffer> b = [gDevice newBufferWithLength:(NSUInteger)size options:MTLResourceStorageModeShared];
+    if (b) { gBufBytes += (long long)b.length; gBufCount++; }
+    return RETAIN(b);
 }
 
 JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_bufferContents(JNIEnv*, jclass, jlong buffer) {
@@ -412,6 +424,7 @@ JNIEXPORT jlong JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_newTexture(JNI
         d.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView | (renderTarget ? MTLTextureUsageRenderTarget : 0);
         id<MTLTexture> tex = [gDevice newTextureWithDescriptor:d];
         if (!tex) return 0;
+        gTexBytes += (long long)tex.allocatedSize; gTexCount++;
         if (label) {
             const char* s = env->GetStringUTFChars(label, nullptr);
             tex.label = @(s);
@@ -766,8 +779,9 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
                     gLayer ? NSStringFromCGRect(gLayer.bounds).UTF8String : "nil");
 #if !TARGET_OS_OSX
         if (dbgFrame % 600 == 0)
-            fprintf(stderr, "[MetalCraft] mem metalAlloc=%luMB appAvail=%luMB\n",
-                    (unsigned long)(gDevice.currentAllocatedSize >> 20), (unsigned long)(os_proc_available_memory() >> 20));
+            fprintf(stderr, "[MetalCraft] mem metalAlloc=%luMB appAvail=%luMB | buffers=%lld (%lldMB) textures=%lld (%lldMB)\n",
+                    (unsigned long)(gDevice.currentAllocatedSize >> 20), (unsigned long)(os_proc_available_memory() >> 20),
+                    gBufCount.load(), gBufBytes.load() >> 20, gTexCount.load(), gTexBytes.load() >> 20);
 #endif
 #if !TARGET_OS_OSX
         if (dbgFrame == 30 || dbgFrame == 120 || dbgFrame % 300 == 0) {
