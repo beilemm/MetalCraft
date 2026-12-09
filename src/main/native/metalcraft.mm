@@ -240,13 +240,18 @@ static void dumpLayerTree(CALayer* l, int depth) {
     for (CALayer* c in l.sublayers) dumpLayerTree(c, depth + 1);
 }
 
-// The launcher draws its game into a full-screen layer that has pixel `contents` (not a CAMetalLayer).
-static CALayer* findGameLayer(CALayer* root, CALayer* skip, CGSize screen) {
+// The launcher's game view is a UIView subclass named GameSurfaceView; fall back to any full-screen layer with pixel contents.
+static CALayer* findGameLayer(CALayer* root, CALayer* skip, CGSize screen, BOOL byName) {
     for (CALayer* l in root.sublayers) {
         if (l == skip) continue;
-        CALayer* r = findGameLayer(l, skip, screen);
+        CALayer* r = findGameLayer(l, skip, screen, byName);
         if (r) return r;
-        if (!l.hidden && l.contents != nil && l.bounds.size.width >= screen.width * 0.9 && l.bounds.size.height >= screen.height * 0.9) return l;
+        if (l.hidden) continue;
+        if (byName) {
+            if ([NSStringFromClass([l.delegate class]) isEqualToString:@"GameSurfaceView"]) return l;
+        } else if (l.contents != nil && l.bounds.size.width >= screen.width * 0.9 && l.bounds.size.height >= screen.height * 0.9) {
+            return l;
+        }
     }
     return nil;
 }
@@ -257,7 +262,8 @@ static void replaceAboveLauncher(BOOL dump) {
     while (root.superlayer) root = root.superlayer;
     if (dump) dumpLayerTree(root, 0);
     CALayer* ref = findForeignMetalLayer(root, gLayer);
-    if (!ref) ref = findGameLayer(root, gLayer, root.bounds.size);
+    if (!ref) ref = findGameLayer(root, gLayer, root.bounds.size, YES);
+    if (!ref) ref = findGameLayer(root, gLayer, root.bounds.size, NO);
     if (!ref || !ref.superlayer) return;
     CALayer* sup = ref.superlayer;
     NSUInteger ri = [sup.sublayers indexOfObject:ref];
