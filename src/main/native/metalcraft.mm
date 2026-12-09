@@ -218,6 +218,18 @@ JNIEXPORT jstring JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_deviceName(J
     }
 }
 
+#if !TARGET_OS_OSX
+// Finds the launcher's own CAMetalLayer (its Vulkan/GL surface) so ours can sit right above it and below its UI.
+static CALayer* findForeignMetalLayer(CALayer* root, CALayer* skip) {
+    for (CALayer* l in root.sublayers) {
+        if (l != skip && [l isKindOfClass:[CAMetalLayer class]]) return l;
+        CALayer* r = findForeignMetalLayer(l, skip);
+        if (r) return r;
+    }
+    return nil;
+}
+#endif
+
 JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* env, jclass, jlong nsWindow) {
     @autoreleasepool {
         gDevice = MTLCreateSystemDefaultDevice();
@@ -258,9 +270,19 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_init(JNIEnv* en
                 gLayer.contentsScale = scale;
                 gLayer.framebufferOnly = YES;
                 gLayer.opaque = YES;
-                gLayer.zPosition = 1000;
-                gLayer.frame = win.bounds;
-                [win.layer addSublayer:gLayer];
+                CALayer* ref = findForeignMetalLayer(win.layer, gLayer);
+                if (ref && ref.superlayer) {
+                    // Directly above the launcher's game surface, below its controls/HUD views.
+                    gLayer.zPosition = ref.zPosition;
+                    gLayer.frame = CGRectIsEmpty(ref.frame) ? ref.superlayer.bounds : ref.frame;
+                    [ref.superlayer insertSublayer:gLayer above:ref];
+                    fprintf(stderr, "[MetalCraft] placed above launcher CAMetalLayer %p\n", (__bridge void*)ref);
+                } else {
+                    gLayer.frame = win.bounds;
+                    if (win.layer.sublayers.count > 0) [win.layer insertSublayer:gLayer atIndex:1];
+                    else [win.layer addSublayer:gLayer];
+                    fprintf(stderr, "[MetalCraft] no launcher CAMetalLayer found, inserted at index 1\n");
+                }
                 fprintf(stderr, "[MetalCraft] iOS layer attached to key window, bounds=%s scale=%.1f\n",
                         NSStringFromCGRect(win.bounds).UTF8String, scale);
             };
