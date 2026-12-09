@@ -232,58 +232,44 @@ static CALayer* findForeignMetalLayer(CALayer* root, CALayer* skip) {
 
 #if !TARGET_OS_OSX
 static void dumpLayerTree(CALayer* l, int depth) {
-    if (depth > 8) return;
-    fprintf(stderr, "[MetalCraft] layer %*s%s %p frame=%s z=%.0f hidden=%d opaque=%d\n", depth * 2, "", NSStringFromClass([l class]).UTF8String,
-            (__bridge void*)l, NSStringFromCGRect(l.frame).UTF8String, (double)l.zPosition, (int)l.hidden, (int)l.opaque);
+    if (depth > 10) return;
+    id d = l.delegate;
+    fprintf(stderr, "[MetalCraft] layer %*s%s view=%s %p frame=%s z=%.0f hidden=%d contents=%d\n", depth * 2, "",
+            NSStringFromClass([l class]).UTF8String, d ? NSStringFromClass([d class]).UTF8String : "-", (__bridge void*)l,
+            NSStringFromCGRect(l.frame).UTF8String, (double)l.zPosition, (int)l.hidden, (int)(l.contents != nil));
     for (CALayer* c in l.sublayers) dumpLayerTree(c, depth + 1);
 }
 
-// Main thread. The launcher creates its Vulkan surface after our init, so re-check later and move our layer right above it.
+// The launcher draws its game into a full-screen layer that has pixel `contents` (not a CAMetalLayer).
+static CALayer* findGameLayer(CALayer* root, CALayer* skip, CGSize screen) {
+    for (CALayer* l in root.sublayers) {
+        if (l == skip) continue;
+        CALayer* r = findGameLayer(l, skip, screen);
+        if (r) return r;
+        if (!l.hidden && l.contents != nil && l.bounds.size.width >= screen.width * 0.9 && l.bounds.size.height >= screen.height * 0.9) return l;
+    }
+    return nil;
+}
+
+// Main thread. Put our layer directly above the launcher's game layer (below its controls/HUD).
 static void replaceAboveLauncher(BOOL dump) {
     CALayer* root = gLayer;
     while (root.superlayer) root = root.superlayer;
     if (dump) dumpLayerTree(root, 0);
     CALayer* ref = findForeignMetalLayer(root, gLayer);
-    if (!ref || !ref.superlayer) {
-        // The launcher's surface is not a CAMetalLayer we can see. Its whole UI lives under one root layer next to ours:
-        // put ours inside it, above the lowest full-screen child (the game view), below the rest (controls/HUD).
-        CALayer* S = gLayer.superlayer;
-        if (!S) return;
-        CALayer* R = nil;
-        for (CALayer* c in S.sublayers) { if (c != gLayer) { R = c; break; } }
-        if (!R) return;
-        NSMutableArray<CALayer*>* others = [NSMutableArray array];
-        for (CALayer* c in R.sublayers) { if (c != gLayer) [others addObject:c]; }
-        CALayer* G = nil;
-        for (CALayer* c in others) {
-            if (c.hidden) continue;
-            if (c.frame.size.width >= R.bounds.size.width * 0.9 && c.frame.size.height >= R.bounds.size.height * 0.9) { G = c; break; }
-        }
-        NSUInteger want = G ? [others indexOfObject:G] + 1 : 0;
-        if (gLayer.superlayer == R && [R.sublayers indexOfObject:gLayer] == want) return;
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        [gLayer removeFromSuperlayer];
-        gLayer.zPosition = 0;
-        gLayer.frame = R.bounds;
-        [R insertSublayer:gLayer atIndex:(unsigned)want];
-        [CATransaction commit];
-        fprintf(stderr, "[MetalCraft] moved into launcher root %p at index %lu (game view %p, %lu siblings)\n",
-                (__bridge void*)R, (unsigned long)want, (__bridge void*)G, (unsigned long)others.count);
-        return;
-    }
+    if (!ref) ref = findGameLayer(root, gLayer, root.bounds.size);
+    if (!ref || !ref.superlayer) return;
     CALayer* sup = ref.superlayer;
     NSUInteger ri = [sup.sublayers indexOfObject:ref];
-    NSUInteger oi = (gLayer.superlayer == sup) ? [sup.sublayers indexOfObject:gLayer] : NSNotFound;
-    if (oi != NSNotFound && oi > ri) return;  // already directly above the launcher's surface
+    if (gLayer.superlayer == sup && [sup.sublayers indexOfObject:gLayer] == ri + 1) return;  // already in place
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [gLayer removeFromSuperlayer];
     gLayer.zPosition = ref.zPosition;
-    gLayer.frame = (ref.frame.size.width <= 0 || ref.frame.size.height <= 0) ? sup.bounds : ref.frame;
+    gLayer.frame = ref.frame;
     [sup insertSublayer:gLayer above:ref];
     [CATransaction commit];
-    fprintf(stderr, "[MetalCraft] moved above launcher CAMetalLayer %p\n", (__bridge void*)ref);
+    fprintf(stderr, "[MetalCraft] placed above launcher game layer %p (class %s)\n", (__bridge void*)ref, NSStringFromClass([ref class]).UTF8String);
 }
 #endif
 
