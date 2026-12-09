@@ -38,8 +38,22 @@ public final class UploadRing {
         return new Slice(chunk.handle, offset, chunk.contents + offset);
     }
 
+    /** Keep at most this many finished spare chunks; the rest are returned to the system. */
+    private static final int MAX_SPARE_CHUNKS = 6;
+
+    private static void trimRetired() {
+        long done = Mtl.completedFence();
+        while (RETIRED.size() > MAX_SPARE_CHUNKS) {
+            Chunk oldest = RETIRED.peekFirst();
+            if (oldest.lastUse > done) break;  // The GPU may still read it.
+            RETIRED.removeFirst();
+            Mtl.release(oldest.handle);
+        }
+    }
+
     private static Chunk chunkWithRoom(long length) {
         if (current != null && current.offset + length <= current.capacity) return current;
+        trimRetired();
         if (current != null) RETIRED.addLast(current);
         Chunk oldest = RETIRED.peekFirst();
         if (oldest != null && oldest.capacity >= length && oldest.lastUse <= Mtl.completedFence()) {
