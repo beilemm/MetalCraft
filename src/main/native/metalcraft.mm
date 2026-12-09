@@ -7,6 +7,7 @@
 #import <Cocoa/Cocoa.h>
 #else
 #import <UIKit/UIKit.h>
+#include <os/proc.h>
 #endif
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -763,6 +764,11 @@ JNIEXPORT void JNICALL Java_cl_franciscosolis_metalcraft_mtl_Mtl_present(JNIEnv*
             fprintf(stderr, "[MetalCraft] present #%d layer=%p drawable=%p tex=%lux%lu layerBounds=%s\n", dbgFrame,
                     (__bridge void*)gLayer, (__bridge void*)drawable, (unsigned long)tex.width, (unsigned long)tex.height,
                     gLayer ? NSStringFromCGRect(gLayer.bounds).UTF8String : "nil");
+#if !TARGET_OS_OSX
+        if (dbgFrame % 600 == 0)
+            fprintf(stderr, "[MetalCraft] mem metalAlloc=%luMB appAvail=%luMB\n",
+                    (unsigned long)(gDevice.currentAllocatedSize >> 20), (unsigned long)(os_proc_available_memory() >> 20));
+#endif
 #if !TARGET_OS_OSX
         if (dbgFrame == 30 || dbgFrame == 120 || dbgFrame % 300 == 0) {
             BOOL dump = (dbgFrame == 120);
