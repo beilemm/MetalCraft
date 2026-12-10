@@ -39,7 +39,6 @@ The existing Gradle task `buildNative` is macOS-only and is skipped in this work
 
 - **Memory.** Earlier builds let Metal memory grow into the gigabytes until Sodium failed with `OutOfMemoryError`. The autorelease pool change targets this but is not yet confirmed to fix it. Watch the `[MetalCraft] mem metalAlloc=... appAvail=...` lines in the log.
 - **Launcher-specific layer placement.** It looks for a view class named `GameSurfaceView`. With other launchers it falls back to a full-screen layer that has pixel contents, and otherwise to the top of the window, which may hide on-screen controls.
-- **Mojang logo.** The log shows `Couldn't find shader source for pipeline minecraft:pipeline/mojang_logo`. It only affects the startup logo.
 - **Shader translation natives.** `lwjgl-shaderc` and `lwjgl-spvc` in the jar are macOS arm64 builds. Whether they work on iOS depends on the launcher and is untested here.
 - Rendering in the Nether or End, with resource packs, and with other rendering mods is untested (as upstream).
 
